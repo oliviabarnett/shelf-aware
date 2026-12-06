@@ -1,6 +1,10 @@
-"""Small streaming capture encoder shared by MEMENTO and the local integration test."""
+"""Streaming JPEG burst format shared by the camera senders and relay."""
 
 import binascii
+
+
+class CaptureSizeError(ValueError):
+    pass
 
 
 def write_capture(stream, captured_at, inside, frames, limit=2 * 1024 * 1024):
@@ -23,6 +27,6 @@ def write_capture(stream, captured_at, inside, frames, limit=2 * 1024 * 1024):
         if count == 30:
             break
     if count < 3:
-        raise ValueError("Too few frames fit in the capture buffer")
+        raise CaptureSizeError("Too few frames fit in the capture buffer")
     stream.write(b"]}")
     return count

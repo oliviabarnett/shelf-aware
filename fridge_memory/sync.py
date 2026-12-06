@@ -30,13 +30,13 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class Relay:
-    def __init__(self, url, token):
+    def __init__(self, url, token, *, token_env="FRIDGE_SYNC_TOKEN"):
         parsed = urlsplit(url)
         local = parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
         if not parsed.hostname or (parsed.scheme != "https" and not local):
             raise ValueError("Set FRIDGE_RELAY_URL to the HTTPS Worker URL (HTTP works on localhost).")
         if not token:
-            raise ValueError("Set FRIDGE_SYNC_TOKEN to the Mini's relay secret.")
+            raise ValueError(f"Set {token_env} to the corresponding relay secret.")
         self.base = url.rstrip("/") + "/v1/captures"
         self.opener = build_opener(NoRedirect)
         self.token = token
@@ -48,6 +48,14 @@ class Relay:
             if len(body) > MAX_BYTES:
                 raise ValueError("Relay response exceeds the capture size limit.")
             return body
+
+    def upload(self, body, capture_id):
+        req = Request(self.base, data=body, headers={
+            "Authorization": "Bearer " + self.token, "Content-Type": "application/json",
+        })
+        with self.opener.open(req, timeout=30) as response:
+            if response.status != 201 or json.loads(response.read(1024)) != {"id": capture_id}:
+                raise ValueError("Relay did not acknowledge this capture.")
 
 
 def save_frames(body, capture_id, root):

@@ -32,12 +32,23 @@ def main(argv=None):
     run.add_argument("source", type=Path)
     run.add_argument("--inside", choices=["left", "right"], required=True, help="inside in camera coordinates")
     run.add_argument("--at", required=True, help="original capture time in ISO 8601 with time zone")
-    pull = sub.add_parser("sync", help="import pending MEMENTO captures from the private relay")
+    live = sub.add_parser("watch", help="watch a webcam or a network camera for crossings")
+    live.add_argument("--source", default="0", help="camera index (default 0) or RTSP/HTTP stream URL")
+    live.add_argument("--inside", choices=["left", "right"], required=True, help="inside in camera coordinates")
+    live.add_argument("--relay", action="store_true", help="upload captures using FRIDGE_RELAY_URL and FRIDGE_UPLOAD_TOKEN")
+    pull = sub.add_parser("sync", help="import pending camera captures from the private relay")
     pull.add_argument("--every", type=int, metavar="SECONDS", help="keep polling at this interval")
     for command, help_text in [("inventory", "query the latest sightings"), ("history", "inspect the evidence")]:
         sub.add_parser(command, help=help_text).add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.command == "watch":
+            from .camera import watch
+            try:
+                watch(args.source, args.inside, Path(args.db), args.relay)
+            except KeyboardInterrupt:
+                pass
+            return 0
         with closing(connect(args.db, read_only=args.command in ("inventory", "history"))) as db:
             if args.command == "replay":
                 show_record(record(db, args.source, args.inside, args.at))

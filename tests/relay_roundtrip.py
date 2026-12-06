@@ -3,6 +3,8 @@
 import hashlib
 import json
 import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import cycle
 from pathlib import Path
 import secrets
 import signal
@@ -11,12 +13,63 @@ import subprocess
 import sys
 import tempfile
 import time
+from threading import Thread
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from test_sync import sample_capture
+from fridge_memory.camera import jpeg_frames
+from tests.frame_fixtures import label_frames
+
+
+def check_network_camera(cli, env, request, sync):
+    """Serve live MJPEG to the watch CLI, then import its upload on the Mini."""
+    blank, left, middle, right = jpeg_frames(label_frames(), 85)
+
+    class CameraFeed(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+            self.end_headers()
+            try:
+                for frame in cycle([blank] * 8 + [left, middle, right] + [blank] * 4):
+                    header = f"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {len(frame)}\r\n\r\n"
+                    self.wfile.write(header.encode() + frame + b"\r\n")
+                    time.sleep(0.16)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), CameraFeed) as camera:
+        thread = Thread(target=camera.serve_forever)
+        thread.start()
+        try:
+            stream = f"http://127.0.0.1:{camera.server_port}/stream"
+            proc = subprocess.Popen(cli + ["watch", "--source", stream, "--inside", "left", "--relay"],
+                                    cwd=ROOT, env=env)
+            try:
+                for _ in range(100):
+                    if proc.poll() is not None:
+                        raise RuntimeError("Network camera watcher exited")
+                    if json.loads(request("GET", sync)[1])["ids"]:
+                        break
+                    time.sleep(0.2)
+                else:
+                    raise RuntimeError("Network camera did not upload a capture")
+            finally:
+                if proc.poll() is None:
+                    proc.send_signal(signal.SIGINT)
+                proc.wait(timeout=10)
+        finally:
+            camera.shutdown()
+            thread.join()
+    subprocess.run(cli + ["sync"], env=env, cwd=ROOT, check=True)
+    inv = json.loads(subprocess.check_output(cli + ["inventory", "--json"], cwd=ROOT))
+    assert inv["last_seen_going_out"][0]["item"] == "milk"
 
 
 def check():
@@ -75,7 +128,8 @@ def check():
             rows = json.loads(subprocess.check_output(cli + ["history", "--json"], cwd=ROOT))
             inv = json.loads(subprocess.check_output(cli + ["inventory", "--json"], cwd=ROOT))
             assert len(rows) == 1 and rows == inv["last_seen_going_in"] and rows[0]["item"] == "milk"
-            print("Verified camera payload → Worker → R2 → sync → SQLite → inventory, including retry.")
+            check_network_camera(cli, dict(env, FRIDGE_UPLOAD_TOKEN=upload), request, sync)
+            print("Verified MEMENTO payload and live network stream through relay, sync and inventory.")
         finally:
             if proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGTERM)
