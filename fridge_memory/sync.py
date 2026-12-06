@@ -46,6 +46,7 @@ class Relay:
         self.base = url.rstrip("/") + "/v1/captures"
         self.token = token
         self.opener = build_opener(NoRedirect)
+        self.opener.addheaders = [("User-Agent", "Shelf-Aware/1")]
 
     def open(self, req):
         try:

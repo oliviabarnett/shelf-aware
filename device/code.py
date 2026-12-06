@@ -99,7 +99,8 @@ def upload(stream):
     stream.seek(0)
     with session.post(
         RELAY + "/v1/captures", data=stream, timeout=15, allow_redirects=False,
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + TOKEN},
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + TOKEN,
+                 "User-Agent": "Shelf-Aware/1"},
     ) as response:
         if response.status_code in (429, 503):
             delay = response.headers.get("retry-after", "60")
