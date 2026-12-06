@@ -1,3 +1,5 @@
+export { RelayInbox } from "./inbox.js";
+
 const collection = "/v1/captures";
 const objectPath = /^\/v1\/captures\/([a-f0-9]{64})$/;
 const maxBytes = 2 * 1024 * 1024;
@@ -48,27 +50,15 @@ export default {
       }
       const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
       const id = Array.from(hash, b => b.toString(16).padStart(2, "0")).join("");
-      // Identical retries write identical bytes, even after a lost response.
-      await env.INBOX.put("captures/" + id, body);
-      return Response.json({ id }, { status: 201, headers });
+      return env.RELAY_INBOX.getByName("shelf-aware").fetch(
+        "https://inbox/captures/" + id, { method: "PUT", body },
+      );
     }
-    if (!object && request.method === "GET") {
-      const page = await env.INBOX.list({
-        prefix: "captures/", limit: 50, cursor: url.searchParams.get("cursor") || undefined,
-      });
-      return Response.json({
-        ids: page.objects.map(obj => obj.key.slice("captures/".length)),
-        cursor: page.truncated ? page.cursor : null,
-      }, { headers });
-    }
-    if (object && request.method === "GET") {
-      const saved = await env.INBOX.get("captures/" + object[1]);
-      if (!saved) return reply("Capture not found", 404);
-      return new Response(saved.body, { headers: { ...headers, "Content-Type": "application/json" } });
-    }
-    if (object && request.method === "DELETE") {
-      await env.INBOX.delete("captures/" + object[1]);
-      return reply(null, 204);
+    if (request.method === "GET" || (object && request.method === "DELETE")) {
+      const path = object ? "captures/" + object[1] : "captures";
+      return env.RELAY_INBOX.getByName("shelf-aware").fetch(
+        "https://inbox/" + path + url.search, { method: request.method },
+      );
     }
     return reply("Method not allowed", 405);
   },

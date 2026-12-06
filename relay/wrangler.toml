@@ -5,3 +5,11 @@ compatibility_date = "2026-01-01"
 [[r2_buckets]]
 binding = "INBOX"
 bucket_name = "shelf-aware-inbox"
+
+[[durable_objects.bindings]]
+name = "RELAY_INBOX"
+class_name = "RelayInbox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayInbox"]

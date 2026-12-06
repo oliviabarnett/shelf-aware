@@ -88,6 +88,12 @@ def take_burst(before, trigger):
         yield picture()
 
 
+class RelayPause(RuntimeError):
+    def __init__(self, seconds):
+        self.seconds = seconds
+        super().__init__("Relay paused for %s seconds" % seconds)
+
+
 def upload(stream):
     connect_wifi()
     stream.seek(0)
@@ -95,6 +101,9 @@ def upload(stream):
         RELAY + "/v1/captures", data=stream, timeout=15, allow_redirects=False,
         headers={"Content-Type": "application/json", "Authorization": "Bearer " + TOKEN},
     ) as response:
+        if response.status_code in (429, 503):
+            delay = response.headers.get("retry-after", "60")
+            raise RelayPause(max(1, min(86400, int(delay))) if delay.isdigit() else 60)
         if response.status_code != 201:
             raise RuntimeError("Relay HTTP %s" % response.status_code)
 
@@ -131,6 +140,7 @@ while True:
     try:
         now = time.monotonic()
         if now >= next_upload:
+            retry_delay = 5
             try:
                 if queue and upload_oldest():
                     previous = None
@@ -138,9 +148,12 @@ while True:
                     upload(pending)
                     pending.close()
                     pending = None
+            except RelayPause as exc:
+                retry_delay = exc.seconds
+                print("Fridge capture:", exc)
             finally:
                 # Leave time to capture on SD even if reconnecting used the whole timeout.
-                next_upload = time.monotonic() + 5
+                next_upload = time.monotonic() + retry_delay
         if pending is not None:
             time.sleep(0.2)
             continue

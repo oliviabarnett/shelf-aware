@@ -29,6 +29,8 @@ For a recording, start with a clear view and include one crossing. Use its captu
 
 For a camera on another network, deploy the private Cloudflare R2 inbox from `relay/`. Use a different random secret for each token.
 
+The relay stops at 10,000 R2 operations per UTC day and pauses new uploads at 250 pending captures (500 MiB maximum). Use Workers Free with R2 Standard. These limits cover traffic through this relay.
+
 ```sh
 npm ci
 npx wrangler login

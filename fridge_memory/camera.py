@@ -17,7 +17,7 @@ import cv2
 
 from device.burst import CaptureSizeError, write_capture
 from .memory import connect, record
-from .sync import Relay, SYNC_ERRORS, save_frames
+from .sync import Relay, RelayPause, SYNC_ERRORS, save_frames
 
 
 def camera_source(value):
@@ -112,7 +112,7 @@ def enqueue(folder, body):
 def deliver_pending(folder, db_path, relay, stopped):
     while True:
         finishing = stopped.is_set()
-        failed = False
+        delay = 1
         for path in sorted(folder.glob("*.json")):
             try:
                 body = path.read_bytes()
@@ -128,12 +128,12 @@ def deliver_pending(folder, db_path, relay, stopped):
                 if isinstance(exc, FileNotFoundError) and not path.exists():
                     continue  # Another watcher delivered it first.
                 print(f"Capture {path.stem[:12]} queued for retry: {exc}", file=sys.stderr)
-                failed = True
+                delay = exc.seconds if isinstance(exc, RelayPause) else 10
                 if relay is not None and isinstance(exc, OSError):
                     break
         if finishing:
             return
-        stopped.wait(10 if failed else 1)
+        stopped.wait(delay)
 
 
 def watch(source, inside, db_path, use_relay):

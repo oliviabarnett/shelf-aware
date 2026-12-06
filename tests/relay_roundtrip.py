@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from threading import Thread
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -22,6 +24,27 @@ sys.path.insert(0, str(ROOT))
 from test_sync import sample_capture
 from fridge_memory.camera import jpeg_frames
 from tests.frame_fixtures import label_frames
+
+
+def check_capacity(request, upload, sync, payload):
+    capture = json.loads(payload)
+    captures = []
+    for i in range(252):
+        at = datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=i)
+        capture["captured_at"] = at.strftime("%Y-%m-%dT%H:%M:%SZ")
+        captures.append(json.dumps(capture).encode())
+
+    def post(body):
+        return request("POST", upload, body)[0]
+
+    with ThreadPoolExecutor(max_workers=6) as clients:
+        statuses = list(clients.map(post, captures))
+    assert statuses.count(201) == 250 and statuses.count(429) == 2
+    accepted = captures[statuses.index(201)]
+    rejected = captures[statuses.index(429)]
+    assert post(accepted) == 201
+    assert request("DELETE", sync, suffix="/" + hashlib.sha256(accepted).hexdigest())[0] == 204
+    assert post(rejected) == 201
 
 
 def check_network_camera(cli, env, request, sync):
@@ -129,6 +152,7 @@ def check():
             inv = json.loads(subprocess.check_output(cli + ["inventory", "--json"], cwd=ROOT))
             assert len(rows) == 1 and rows == inv["last_seen_going_in"] and rows[0]["item"] == "milk"
             check_network_camera(cli, dict(env, FRIDGE_UPLOAD_TOKEN=upload), request, sync)
+            check_capacity(request, upload, sync, payload)
             print("Verified MEMENTO payload and live network stream through relay, sync and inventory.")
         finally:
             if proc.poll() is None:

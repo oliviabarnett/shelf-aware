@@ -6,12 +6,13 @@ import unittest
 from contextlib import closing, redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 import cv2
 
 from device.burst import write_capture
 from fridge_memory.memory import connect, history
-from fridge_memory.sync import sync_once
+from fridge_memory.sync import Relay, RelayPause, sync_once
 from tests.frame_fixtures import label_frames
 
 
@@ -44,6 +45,19 @@ class Inbox:
 
 
 class SyncTest(unittest.TestCase):
+    def test_throttle_mid_batch_stops_requests_and_keeps_retry_time(self):
+        relay = Relay("https://example.invalid", "test")
+        ids = ["1" * 64, "2" * 64]
+        page = io.BytesIO(json.dumps({"ids": ids, "cursor": None}).encode())
+        limit = HTTPError(relay.base, 429, "Paused", {"Retry-After": "1200"}, io.BytesIO())
+        with patch.object(relay.opener, "open", side_effect=[page, limit]) as opener:
+            with tempfile.TemporaryDirectory() as tmp, closing(connect(":memory:")) as db:
+                with self.assertRaises(RelayPause) as error:
+                    sync_once(db, relay, Path(tmp))
+                self.assertEqual(error.exception.seconds, 1200)
+                self.assertEqual(opener.call_count, 2)
+                self.assertEqual(history(db), [])
+
     def test_commit_before_ack_and_safe_retry(self):
         inbox = Inbox(sample_capture())
         with tempfile.TemporaryDirectory() as tmp, closing(connect(":memory:")) as db:
