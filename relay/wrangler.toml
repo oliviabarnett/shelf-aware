@@ -1,0 +1,7 @@
+name = "shelf-aware-relay"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[[r2_buckets]]
+binding = "INBOX"
+bucket_name = "shelf-aware-inbox"

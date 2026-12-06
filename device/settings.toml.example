@@ -1,0 +1,5 @@
+CIRCUITPY_WIFI_SSID = "your-network"
+CIRCUITPY_WIFI_PASSWORD = "your-wifi-password"
+FRIDGE_RELAY_URL = "https://your-worker.example.workers.dev"
+FRIDGE_UPLOAD_TOKEN = "your-camera-only-secret"
+FRIDGE_INSIDE = "right"

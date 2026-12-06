@@ -1,0 +1,17 @@
+.venv/
+.fridge/
+__pycache__/
+*.py[cod]
+.DS_Store
+.env
+.env.*
+!.env.example
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+settings.toml
+captures/
+node_modules/
+.wrangler/
+.dev.vars*
