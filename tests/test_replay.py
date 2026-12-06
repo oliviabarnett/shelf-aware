@@ -7,26 +7,42 @@ import cv2
 
 from fridge_memory.memory import connect, history, inventory, record
 from fridge_memory.vision import analyze, source_files
+from tests.frame_fixtures import label_frames
 
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 EARLY = "2026-01-01T12:00:00Z"
 LATE = "2026-01-01T13:00:00Z"
 
 
+def write_video(path, positions, label="MILK"):
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 6, (480, 140))
+    if not writer.isOpened():
+        raise RuntimeError("Could not open temporary test video")
+    try:
+        for frame in label_frames(positions, label):
+            writer.write(frame)
+    finally:
+        writer.release()
+    return path
+
+
 class ReplayTest(unittest.TestCase):
     def test_retries_delayed_arrival_and_uncertain_passes(self):
-        with closing(connect(":memory:")) as db:
-            departure = record(db, EXAMPLES / "03-carton-out.mp4", "right", LATE)
-            arrival = record(db, EXAMPLES / "01-carton-in.mp4", "right", EARLY)
+        with tempfile.TemporaryDirectory() as tmp, closing(connect(":memory:")) as db:
+            root = Path(tmp)
+            entering = write_video(root / "in.avi", (80, 240, 400))
+            leaving = write_video(root / "out.avi", (400, 240, 80))
+            departure = record(db, leaving, "right", LATE)
+            arrival = record(db, entering, "right", EARLY)
             self.assertEqual((arrival["item"], arrival["result"]), ("milk", "in"))
             self.assertEqual(departure["result"], "out")
             self.assertEqual(len(arrival["frames"]), 3)
-            self.assertEqual(arrival, record(db, EXAMPLES / "01-carton-in.mp4", "right", EARLY))
+            self.assertEqual(arrival, record(db, entering, "right", EARLY))
             with self.assertRaises(ValueError):
-                record(db, EXAMPLES / "01-carton-in.mp4", "left", EARLY)
-            for name in ("02-empty-hand.mp4", "04-hidden-label.mp4"):
-                row = record(db, EXAMPLES / name, "right", LATE)
+                record(db, entering, "left", EARLY)
+            for name, label in (("blank", ""), ("unrecognized", "TEST")):
+                clip = write_video(root / f"{name}.avi", (80, 240, 400), label)
+                row = record(db, clip, "right", LATE)
                 self.assertEqual((row["result"], row["item"]), ("uncertain", None))
             self.assertEqual(len(history(db)), 4)
             snapshot = inventory(db)
@@ -37,18 +53,13 @@ class ReplayTest(unittest.TestCase):
     def test_numbered_frames_opposite_mount_and_reversal(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            video = cv2.VideoCapture(str(EXAMPLES / "01-carton-in.mp4"))
-            self.addCleanup(video.release)
-            for index in range(27):
-                ok, frame = video.read()
-                self.assertTrue(ok)
-                if index % 2 == 0:
-                    self.assertTrue(cv2.imwrite(str(folder / f"{index:03}.png"), frame))
+            for index, frame in enumerate(label_frames()):
+                self.assertTrue(cv2.imwrite(str(folder / f"{index:03}.png"), frame))
             result, item, _, frames = analyze(folder, source_files(folder), "left")
             self.assertEqual((result, item), ("out", "milk"))
             self.assertEqual(len(frames), 3)
             self.assertTrue(all((folder / ref).is_file() for ref in frames))
-            (folder / "028.png").write_bytes((folder / frames[0]).read_bytes())
+            (folder / "004.png").write_bytes((folder / frames[0]).read_bytes())
             self.assertEqual(analyze(folder, source_files(folder), "left")[0], "uncertain")
 
 

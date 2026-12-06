@@ -12,24 +12,16 @@ import cv2
 from device.burst import write_capture
 from fridge_memory.memory import connect, history
 from fridge_memory.sync import sync_once
+from tests.frame_fixtures import label_frames
 
 
 def sample_capture():
-    source = Path(__file__).resolve().parents[1] / "examples" / "01-carton-in.mp4"
-    video = cv2.VideoCapture(str(source))
     frames = []
-    try:
-        for i in range(27):
-            ok, frame = video.read()
-            if not ok:
-                raise ValueError("Incomplete sample video")
-            if i % 2 == 0:
-                ok, jpg = cv2.imencode(".jpg", frame)
-                if not ok:
-                    raise ValueError("JPEG encode failed")
-                frames.append(jpg.tobytes())
-    finally:
-        video.release()
+    for frame in label_frames():
+        ok, jpg = cv2.imencode(".jpg", frame)
+        if not ok:
+            raise ValueError("JPEG encode failed")
+        frames.append(jpg.tobytes())
     out = io.BytesIO()
     write_capture(out, "2026-01-01T12:00:00Z", "right", frames)
     return out.getvalue()

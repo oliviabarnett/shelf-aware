@@ -2,7 +2,7 @@
 
 Shelf-Aware keeps a local history of food seen entering or leaving a fridge. A MEMENTO camera can send a burst of images to a private inbox. A Mac mini or laptop collects the images and records what it could identify, when it happened, and which frames support the observation. You can also try it with a local video.
 
-## Run the replay
+## Install on the Mini or a laptop
 
 Use Python 3.9 or newer and Tesseract 5 with English language data. On a Mac with Homebrew, run these commands in the project directory.
 
@@ -10,12 +10,9 @@ Use Python 3.9 or newer and Tesseract 5 with English language data. On a Mac wit
 brew install tesseract
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m fridge_memory demo
 ```
 
-On Linux, install the distribution's Tesseract OCR package and English language data, then run the three Python commands above. The demo works offline after installation. It uses a temporary database.
-
-The four illustrated clips in [examples](examples/) show a carton entering, an empty hand passing, the carton leaving, and a package with a hidden label. The recognizer processes their pixels. It should remember milk after the first two clips and report milk last seen leaving after the third and fourth. The two unlabeled movements stay in the history as uncertain. These illustrations exercise the software. Accuracy on actual kitchen footage is still an open question.
+On Linux, install the distribution's Tesseract OCR package and English language data, then run the two Python commands above.
 
 ## How the pieces fit
 
@@ -55,7 +52,7 @@ On boot the device waits for Wi-Fi and a UTC clock from NTP. After that initial 
 
 ### 3. Mini
 
-Install the Python dependencies and Tesseract as for the replay. Set `FRIDGE_RELAY_URL` and `FRIDGE_SYNC_TOKEN` in the Mini's environment. From the project root, use a persistent database path.
+After installing the Python dependencies and Tesseract, set `FRIDGE_RELAY_URL` and `FRIDGE_SYNC_TOKEN` in the Mini's environment. From the project root, use a persistent database path.
 
 ```sh
 .venv/bin/python -m fridge_memory --db .fridge/memory.sqlite3 sync --every 15
@@ -69,19 +66,20 @@ On the Mini, add the checkout's absolute `skills` directory to OpenClaw's `skill
 
 Run `openclaw skills list` to check discovery, then try “What can I make with what's in my fridge?” in the bot. [OpenClaw skill configuration](https://docs.openclaw.ai/tools/skills-config).
 
-## Try a persistent inventory
+## Replay your own recording
+
+Start with a clear, stationary view of the opening and record one pass. Use a video or a folder of chronologically numbered, zero-padded JPEG or PNG frames. Give the capture time with its time zone and set `--inside` to the side that leads into the fridge.
 
 ```sh
-.venv/bin/python -m fridge_memory replay examples/01-carton-in.mp4 --inside right --at 2026-01-01T12:00:00Z
+.venv/bin/python -m fridge_memory replay /path/to/recording.mp4 --inside right --at 2026-01-01T12:00:00Z
 .venv/bin/python -m fridge_memory inventory
-.venv/bin/python -m fridge_memory replay examples/03-carton-out.mp4 --inside right --at 2026-01-01T13:00:00Z
 .venv/bin/python -m fridge_memory inventory --json
 .venv/bin/python -m fridge_memory history --json
 ```
 
 The default database is `.fridge/memory.sqlite3` under the working directory. For a bot on the Mini, use the same absolute database path for imports and queries, e.g. `python -m fridge_memory --db /path/to/memory.sqlite3 inventory --json` from the checkout. Both query commands open the database read-only. Each result links back to a local file and specific frames. Keep the source clips available to inspect that evidence.
 
-For your own recording, start with a clear, stationary view of the opening and include one pass. Replace the example path with your video or a directory of zero-padded JPEG or PNG frames in chronological order. Give the capture time with its time zone. Set `--inside left` for the opposite camera orientation. The replay currently recognizes large, readable English labels for butter, cheese, cream, eggs, hummus, juice, milk, spinach, tofu and yogurt. Brief or obscured crossings can be missed. A printed food word can also be an ingredient on a different product.
+The replay currently recognizes large, readable English labels for butter, cheese, cream, eggs, hummus, juice, milk, spinach, tofu and yogurt. Brief or obscured crossings can be missed. A printed food word can also be an ingredient on a different product.
 
 ## Recognition tools
 
@@ -95,6 +93,6 @@ For loose produce and covered labels, the next candidate is Qwen3-VL-4B-Instruct
 .venv/bin/python -m unittest discover -s tests
 ```
 
-The included demo clips can be regenerated with `.venv/bin/python examples/generate.py`. Project code and original example illustrations are available under the [MIT License](LICENSE).
+Project code is available under the [MIT License](LICENSE).
 
 For a transport test, run `npm ci --prefix relay` and then `.venv/bin/python tests/relay_roundtrip.py` from the root. This starts a temporary local Cloudflare Worker and R2 emulator, submits a payload produced by the camera's encoder, and runs the Mini's sync and inventory commands. The test uses temporary credentials and stops the emulator when finished.
